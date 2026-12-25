@@ -1,9 +1,14 @@
 """Normalize the two different wire formats without carrying over stale values."""
 
+import contextlib
 import math
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
-from .const import GPS, IIDS, MATE_FIELDS, TYRES
+from .const import GPS, IIDS, MATE_FIELDS, TRUNK_STATES, TYRES, WINDOWS
+
+MATE_TIME = "%Y-%m-%d %H:%M:%S"
+SHANGHAI = timezone(timedelta(hours=8))
 
 
 def number(value: Any) -> float | None:
@@ -38,7 +43,27 @@ def mate_status(payload: dict) -> dict:
     for key in ("charging", "sentry"):
         raw = payload.get(MATE_FIELDS[key])
         result[key] = raw if isinstance(raw, bool) else None
+    result["display_range"] = (
+        result["dynamic_range"]
+        if number(payload.get("dcdRangeSocType")) == 5
+        and result["dynamic_range"] is not None
+        else result["range"]
+    )
+    if isinstance(observed := payload.get("observedAt"), str):
+        with contextlib.suppress(ValueError):
+            result["observed_at"] = datetime.strptime(observed, MATE_TIME).replace(
+                tzinfo=SHANGHAI
+            )
     return result
+
+
+def window_mode(positions: list) -> str | None:
+    # Do not label a small gap as closed, even when it is within the app's tolerance.
+    if None not in positions:
+        for mode, low, high in (("closed", 0, 0), ("vent", 3, 45), ("open", 95, 100)):
+            if all(low <= position <= high for position in positions):
+                return mode
+    return None
 
 
 def cloud_status(properties: list, gps: bool) -> dict:
@@ -57,9 +82,24 @@ def cloud_status(properties: list, gps: bool) -> dict:
             bar = pressure / divisor
             result[key] = round(bar, 2) if 0 <= bar <= 10 else None
     result["gear"] = {0: "P", 1: "R", 2: "N", 3: "D"}.get(result["gear"])
+    result["parked"] = result["gear"] == "P" if result["gear"] else None
+    positions = [result[key] for key in WINDOWS]
+    result["windows"] = window_mode(positions)
+    result["window_open"] = (
+        True if any(positions) else (None if None in positions else False)
+    )
     result["unlocked"] = {1: True, 2: False}.get(result["unlocked"])
-    result["ac"] = {1: True, 0: False}.get(result["ac"])
+    for key in ("ac", "max_cooling", "max_heating", "remote_start"):
+        result[key] = {1: True, 0: False}.get(result[key])
+    result["defrost"] = {2: True, 0: False}.get(result["defrost"])
+    result["trunk_state"] = dict(enumerate(TRUNK_STATES)).get(result["trunk"])
     result["trunk"] = {0: False, 6: True}.get(result["trunk"])
+    ms = result["last_start"]
+    result["last_start"] = (
+        datetime.fromtimestamp(ms / 1000, UTC)
+        if ms is not None and 1e12 <= ms < 1e13
+        else None
+    )
     if gps:
         lat, lng = result.pop("latitude"), result.pop("longitude")
         coord = result.pop("coordinate_type")

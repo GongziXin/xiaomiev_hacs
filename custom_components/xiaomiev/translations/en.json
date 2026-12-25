@@ -5,7 +5,8 @@
       "user": {
         "title": "Choose a data source",
         "menu_options": {
-          "cloud": "Xiaomi account",
+          "qr": "Xiaomi account (QR code)",
+          "cloud": "Xiaomi account (password)",
           "mate": "Self-hosted Xiaomi EV Mate"
         }
       },
@@ -37,6 +38,22 @@
         "data": {
           "vid": "Vehicle"
         }
+      },
+      "reauth": {
+        "title": "Sign in again with the original Xiaomi account",
+        "menu_options": {
+          "qr": "Xiaomi account (QR code)",
+          "cloud": "Xiaomi account (password)"
+        }
+      },
+      "qr": {
+        "title": "Sign in with a Xiaomi QR code",
+        "description": "Scan with a phone that supports Xiaomi account sign-in. Verify and approve the request on your phone, then submit here. Do not share this code. Owners should enter their Xiaomi EV app device ID. Leave blank for a shared account or to reuse the previous ID during reauthentication.",
+        "data": {
+          "qr_code": "Sign-in QR code",
+          "device_id": "Device ID (optional)",
+          "refresh": "Request a new QR code instead of signing in"
+        }
       }
     },
     "error": {
@@ -44,15 +61,19 @@
       "invalid_url": "Enter an HTTP(S) URL without credentials, query or fragment.",
       "invalid_device": "Use 8–64 letters, digits, underscores or hyphens.",
       "invalid_code": "Invalid or expired code.",
-      "cannot_connect": "Connection failed or unexpected response."
+      "cannot_connect": "Connection failed or unexpected response.",
+      "qr_pending": "Waiting for approval. Confirm on your phone, then submit again.",
+      "qr_failed": "The code expired, approval was denied or the connection failed. Scan the new code."
     },
     "abort": {
+      "reconfigure_successful": "Credentials updated. The vehicle and entities are unchanged.",
       "no_vehicles": "No delivered and authorized vehicles found.",
       "wrong_vehicle": "The account, server or vehicle does not match.",
       "already_configured": "Vehicle already configured.",
       "reauth_successful": "Reauthentication successful.",
       "auth_failed": "Vehicle authorization failed. Check permissions and device ID.",
-      "cannot_connect": "Could not read vehicles. Try again later."
+      "cannot_connect": "Could not read vehicles. Try again later.",
+      "qr_unavailable": "Could not get a QR code. Try again later or choose password sign-in."
     }
   },
   "options": {
@@ -62,8 +83,17 @@
         "data": {
           "interval": "Poll interval (60–3600 seconds)",
           "gps": "Enable GPS tracking (location may be recorded in HA history)",
-          "climate": "Allow remote climate control"
-        }
+          "climate": "Allow remote climate control",
+          "climate_extras": "Allow defrost, maximum cooling and maximum heating",
+          "locate": "Allow locator lights and horn",
+          "windows": "Allow window controls",
+          "power_trunk": "Allow power trunk opening and closing",
+          "door_lock": "Allow locking and unlocking without an extra PIN",
+          "remote_start": "Allow the remote start admin action",
+          "charge_cost": "Allow recording charging costs",
+          "assistant": "Allow questions to the Mate vehicle assistant"
+        },
+        "description": "Controls are off by default. Restrict access to trusted users. Do not expose vehicle controls to voice assistants or unattended automations."
       }
     }
   },
@@ -116,6 +146,30 @@
       },
       "window_rr": {
         "name": "Rear right window position"
+      },
+      "last_update": {
+        "name": "Last successful refresh"
+      },
+      "last_start": {
+        "name": "Last remote start"
+      },
+      "trunk_state": {
+        "name": "Power trunk state",
+        "state": {
+          "closed": "Closed",
+          "partial": "Partially open",
+          "closing": "Closing",
+          "stopped_closing": "Stopped while closing",
+          "stopped_opening": "Stopped while opening",
+          "opening": "Opening",
+          "open": "Open"
+        }
+      },
+      "display_range": {
+        "name": "Estimated displayed range"
+      },
+      "observed_at": {
+        "name": "Mate observation time"
       }
     },
     "binary_sensor": {
@@ -133,6 +187,27 @@
       },
       "trunk": {
         "name": "Trunk"
+      },
+      "connected": {
+        "name": "Vehicle data connection"
+      },
+      "parked": {
+        "name": "In Park"
+      },
+      "window_open": {
+        "name": "Any window open"
+      },
+      "remote_start": {
+        "name": "Remote start active"
+      },
+      "defrost": {
+        "name": "Defrost"
+      },
+      "max_cooling": {
+        "name": "Maximum cooling"
+      },
+      "max_heating": {
+        "name": "Maximum heating"
       }
     },
     "climate": {
@@ -144,11 +219,187 @@
       "location": {
         "name": "Location"
       }
+    },
+    "switch": {
+      "defrost": {
+        "name": "Defrost"
+      },
+      "max_cooling": {
+        "name": "Maximum cooling"
+      },
+      "max_heating": {
+        "name": "Maximum heating"
+      }
+    },
+    "lock": {
+      "door_lock": {
+        "name": "Door lock control"
+      }
+    },
+    "cover": {
+      "power_trunk": {
+        "name": "Power trunk"
+      }
+    },
+    "select": {
+      "windows": {
+        "name": "Windows",
+        "state": {
+          "closed": "Close all",
+          "vent": "Vent",
+          "open": "Open all"
+        }
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Refresh vehicle data"
+      },
+      "flash": {
+        "name": "Flash lights"
+      },
+      "horn": {
+        "name": "Sound horn"
+      }
     }
   },
   "exceptions": {
     "command_failed": {
-      "message": "Could not confirm the climate command. Check the Xiaomi EV app before retrying."
+      "message": "Could not confirm the command. Check the Xiaomi EV app before retrying."
+    },
+    "disabled": {
+      "message": "Check the vehicle, provider, connection, control settings and any required confirmation."
+    },
+    "not_parked": {
+      "message": "Park was not confirmed. No command was sent."
+    },
+    "mate_failed": {
+      "message": "Mate request failed. Check permissions and service status. Verify any writes or questions in Mate before retrying."
+    },
+    "cost_invalid": {
+      "message": "Enter a non-negative cost with at most two decimal places."
+    },
+    "time_range": {
+      "message": "Use Shanghai time YYYY-MM-DD HH:MM:SS with an increasing range of at most 366 days."
+    }
+  },
+  "services": {
+    "get_trips": {
+      "name": "Mate: Get trips",
+      "description": "Read synced trips over up to 366 days in Shanghai time, excluding the end.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Vehicle configuration entry"
+        },
+        "start_time": {
+          "name": "Start time (Shanghai)"
+        },
+        "end_time": {
+          "name": "End time (Shanghai)"
+        },
+        "page_size": {
+          "name": "Page size"
+        },
+        "cursor": {
+          "name": "Next page cursor"
+        }
+      }
+    },
+    "get_trip": {
+      "name": "Mate: Get trip",
+      "description": "Use the tripId returned by the list.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Vehicle configuration entry"
+        },
+        "record_id": {
+          "name": "Record ID"
+        }
+      }
+    },
+    "get_charge_records": {
+      "name": "Mate: Get charge records",
+      "description": "Read synced charging records over up to 366 days in Shanghai time, excluding the end.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Vehicle configuration entry"
+        },
+        "start_time": {
+          "name": "Start time (Shanghai)"
+        },
+        "end_time": {
+          "name": "End time (Shanghai)"
+        },
+        "page_size": {
+          "name": "Page size"
+        },
+        "cursor": {
+          "name": "Next page cursor"
+        }
+      }
+    },
+    "get_charge_record": {
+      "name": "Mate: Get charge record",
+      "description": "Use the internal charging record ID returned by the list.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Vehicle configuration entry"
+        },
+        "record_id": {
+          "name": "Record ID"
+        }
+      }
+    },
+    "detect_charging": {
+      "name": "Mate: Detect charging",
+      "description": "Query charging status once without changing the polling interval.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Vehicle configuration entry"
+        }
+      }
+    },
+    "set_charging_cost": {
+      "name": "Mate: Record charging cost",
+      "description": "Requires opt-in. Records the cost for the latest eligible session within one hour and may replace an automatic cost.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Vehicle configuration entry"
+        },
+        "amount": {
+          "name": "Total cost (CNY)"
+        },
+        "points_deducted": {
+          "name": "Points deducted"
+        }
+      }
+    },
+    "ask_assistant": {
+      "name": "Mate: Ask vehicle assistant",
+      "description": "Requires opt-in. Sends a question to Mate. Check conversation history on timeout before retrying.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Vehicle configuration entry"
+        },
+        "content": {
+          "name": "Question"
+        },
+        "conversation_id": {
+          "name": "Conversation ID to continue"
+        }
+      }
+    },
+    "remote_start": {
+      "name": "Remote start",
+      "description": "Requires opt-in. Verify the vehicle and ensure its surroundings are safe before starting.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Vehicle configuration entry"
+        },
+        "confirm": {
+          "name": "Confirm remote start of the selected vehicle"
+        }
+      }
     }
   }
 }

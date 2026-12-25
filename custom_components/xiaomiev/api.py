@@ -46,13 +46,13 @@ def decode(text: str) -> dict:
     return value
 
 
-async def request(session, method, url, **kwargs):
+async def request(session, method, url, *, timeout=20, **kwargs):
     try:
         async with session.request(
             method,
             url,
             allow_redirects=False,
-            timeout=aiohttp.ClientTimeout(total=20),
+            timeout=aiohttp.ClientTimeout(total=timeout),
             **kwargs,
         ) as response:
             if response.status in (401, 403):
@@ -88,14 +88,16 @@ def base_url(raw: str) -> str:
 class MateClient:
     def __init__(self, session, config):
         self.session = session
-        self.url = base_url(config["url"]) + "/api/openapi/v1/vehicles"
+        self.url = base_url(config["url"]) + "/api/openapi/v1"
         self.key = config["api_key"]
 
-    async def _get(self, path=""):
+    async def _request(self, path, body=None, *, timeout=20):
         response, text = await request(
             self.session,
-            "GET",
+            "GET" if body is None else "POST",
             self.url + path,
+            timeout=timeout,
+            json=body,
             headers={
                 "Authorization": f"Bearer {self.key}",
                 "Accept": "application/json",
@@ -108,7 +110,7 @@ class MateClient:
         return payload.get("data")
 
     async def vehicles(self):
-        rows = await self._get()
+        rows = await self._request("/vehicles")
         if not isinstance(rows, list):
             raise ApiError("Invalid vehicle list")
         return vehicle_list(
@@ -123,7 +125,51 @@ class MateClient:
         )
 
     async def status(self, vid):
-        data = await self._get("/status/" + vid)
+        data = await self._request("/vehicles/status/" + vid)
         if not isinstance(data, dict) or str(data.get("vehicleId")) != vid:
             raise ApiError("Invalid vehicle status")
         return mate_status(data)
+
+    async def detect_charging(self, vid):
+        data = await self._request(f"/charging/detect/{vid}")
+        if (
+            not isinstance(data, dict)
+            or str(data.get("vehicleId")) != vid
+            or not isinstance(data.get("charging"), bool)
+        ):
+            raise ApiError("Invalid charging status")
+        return {
+            key: data.get(key)
+            for key in ("charging", "chargeStateDescription", "detectedAt")
+        }
+
+    async def history(self, vid, resource, *, record_id=None, filters=None):
+        if resource not in ("trips", "charge-records"):
+            raise ValueError("Unknown resource")
+        path = f"/vehicles/{vid}/{resource}"
+        if record_id is not None:
+            if not str(record_id).isascii() or not str(record_id).isdigit():
+                raise ValueError("Invalid record ID")
+            path += f"/{record_id}"
+        data = await self._request(path, filters)
+        if not isinstance(data, dict) or str(data.get("vehicleId", vid)) != vid:
+            raise ApiError("Invalid record data")
+        if record_id is None and not isinstance(data.get("list"), list):
+            raise ApiError("Invalid record list")
+        return data
+
+    async def set_charging_cost(self, vid, amount, points):
+        await self._request(
+            f"/charging/cost/{vid}", {"costAmount": amount, "pointsDeducted": points}
+        )
+
+    async def ask(self, vid, content, conversation_id):
+        body = {"carId": int(vid), "content": content, "stream": False}
+        if conversation_id:
+            body["conversationId"] = conversation_id
+        data = await self._request("/assistant/completions", body, timeout=200)
+        if not isinstance(data, dict) or not isinstance(data.get("content"), str):
+            raise ApiError("Invalid assistant response")
+        return {
+            key: data.get(key) for key in ("content", "conversationId", "messageId")
+        }

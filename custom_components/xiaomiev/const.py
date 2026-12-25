@@ -4,6 +4,32 @@ DOMAIN = "xiaomiev"
 CLOUD = "cloud"
 MATE = "mate"
 DEFAULT_INTERVAL = 120
+CONTROL_OPTIONS = {
+    "ac": "climate",
+    "target_temp": "climate",
+    "defrost": "climate_extras",
+    "max_cooling": "climate_extras",
+    "max_heating": "climate_extras",
+    "flash": "locate",
+    "horn": "locate",
+    "windows": "windows",
+    "unlocked": "door_lock",
+    "trunk": "power_trunk",
+    "remote_start": "remote_start",
+}
+CLOUD_OPTIONS = ("gps", *dict.fromkeys(CONTROL_OPTIONS.values()))
+MATE_OPTIONS = ("charge_cost", "assistant")
+WINDOWS = ("window_fl", "window_fr", "window_rl", "window_rr")
+WINDOW_MODES = {"closed": 0, "vent": 1, "open": 8}
+TRUNK_STATES = (
+    "closed",
+    "partial",
+    "closing",
+    "stopped_closing",
+    "stopped_opening",
+    "opening",
+    "open",
+)
 
 TYRES = ("front_left", "front_right", "rear_left", "rear_right")
 COMMON = ("battery", "range", "odometer", "inside_temp", *TYRES, "parking")
@@ -35,6 +61,11 @@ IIDS = {
     "unlocked": "2.1.3",
     "trunk": "2.8.3",
     "ac": "7.1.1",
+    "defrost": "7.1.4",
+    "max_cooling": "7.7.13",
+    "max_heating": "7.7.12",
+    "remote_start": "13.11.4",
+    "last_start": "13.11.5",
     "target_temp": "7.2.3",
     "window_fl": "5.1.1",
     "window_fr": "5.2.1",

@@ -55,7 +55,7 @@ class EVClimate(EVEntity, ClimateEntity):
     async def async_set_hvac_mode(self, hvac_mode):
         if hvac_mode not in self.hvac_modes:
             raise ServiceValidationError("Unsupported HVAC mode")
-        await self.coordinator.set_climate("ac", int(hvac_mode != HVACMode.OFF))
+        await self.coordinator.control("ac", int(hvac_mode != HVACMode.OFF))
 
     async def async_turn_on(self):
         await self.async_set_hvac_mode(HVACMode.HEAT_COOL)
@@ -67,4 +67,4 @@ class EVClimate(EVEntity, ClimateEntity):
         value = number(kwargs.get(ATTR_TEMPERATURE))
         if value is None or not 16 <= value <= 32 or not (value * 2).is_integer():
             raise ServiceValidationError("Expected 16-32 °C in half-degree steps")
-        await self.coordinator.set_climate("target_temp", value)
+        await self.coordinator.control("target_temp", value)

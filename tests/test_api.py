@@ -15,6 +15,13 @@ from custom_components.xiaomiev.data import cloud_status, mate_status
 
 AUTH = {"userId": "42", "passToken": "example", "cUserId": "user"}
 CONFIG = {**AUTH, "device_id": "test-device"}
+QR_SEED = {
+    "location": "https://account.xiaomi.com/pass/login?_sign=abc%2B123&callback=https%3A%2F%2Fmobile.iccc.xiaomiev.com%2Fcallback&qs=%3Fsid%3Diccc_app_api"
+}
+QR = {
+    "loginUrl": "https://account.xiaomi.com/qr?ticket=example",
+    "lp": "https://account.xiaomi.com/longPolling/wait?ticket=private%2Bexample",
+}
 
 
 def reply(data, *, status=200, cookies=None, location=None):
@@ -34,6 +41,47 @@ def session(*responses):
     client = MagicMock()
     client.request.side_effect = responses
     return client
+
+
+@pytest.mark.asyncio
+async def test_qr_login():
+    client = session(
+        reply(QR_SEED),
+        reply({"code": 0, **QR}),
+        reply("&&&START&&&" + json.dumps({"code": 0, **AUTH, "extra": "ignored"})),
+    )
+    passport = Passport(client)
+    assert await passport.start_qr() == QR["loginUrl"]
+    call = client.request.call_args
+    assert call.args[1] == "https://account.xiaomi.com/longPolling/loginUrl"
+    assert call.kwargs["params"]["sid"] == SID
+    assert call.kwargs["params"]["_sign"] == "abc+123"
+    assert await passport.wait_qr() == AUTH
+    call = client.request.call_args
+    assert str(call.args[1]) == QR["lp"]
+    assert not call.kwargs["allow_redirects"]
+    assert call.kwargs["timeout"].total == 120
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["loginUrl", "lp"])
+async def test_qr_untrusted_link(field):
+    client = session(reply(QR_SEED), reply({**QR, field: "https://example.test/qr"}))
+    with pytest.raises(ApiError):
+        await Passport(client).start_qr()
+    assert client.request.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer", [{"code": 1, **AUTH}, {"code": 0}, {"notificationUrl": "verify", **AUTH}]
+)
+async def test_qr_incomplete_or_denied(answer):
+    client = session(reply(QR_SEED), reply(QR), reply(answer))
+    passport = Passport(client)
+    await passport.start_qr()
+    with pytest.raises(AuthError):
+        await passport.wait_qr()
 
 
 @pytest.mark.asyncio
@@ -249,3 +297,204 @@ def test_status_fields():
     assert "location" not in cloud_status([], True)
     assert mate_status({"batteryLevel": 101, "charging": "false"})["charging"] is None
     assert mate_status({"batteryLevel": 101})["battery"] is None
+
+
+def readback(fields):
+    return {"iids": [{"iid": k, "value": v} for k, v in fields.items()]}
+
+
+def test_extended_telemetry():
+    fields = {
+        "13.6.1": 0,
+        "7.1.4": 2,
+        "7.7.13": 1,
+        "7.7.12": 0,
+        "13.11.4": 1,
+        "13.11.5": 1798156800000,
+        "2.8.3": 5,
+        "5.1.1": 0,
+    }
+    status = cloud_status(readback(fields)["iids"], False)
+    assert status["parked"] and status["defrost"] and status["remote_start"]
+    assert status["max_cooling"] and status["max_heating"] is False
+    assert status["trunk_state"] == "opening" and status["trunk"] is None
+    assert status["last_start"].timestamp() == 1798156800
+    assert status["windows"] is status["window_open"] is None
+    for value, mode, opened in (
+        (0, "closed", False),
+        (20, "vent", True),
+        (55, None, True),
+        (99, "open", True),
+    ):
+        props = readback({f"5.{i}.1": value for i in range(1, 5)})
+        status = cloud_status(props["iids"], False)
+        assert status["windows"] == mode and status["window_open"] is opened
+    invalid = cloud_status(
+        readback({"7.1.4": 1, "13.11.5": 1e99, "13.6.1": -1})["iids"], False
+    )
+    assert invalid["defrost"] is invalid["last_start"] is invalid["parked"] is None
+    mate = mate_status(
+        {
+            "observedAt": "2026-12-25 10:00:00",
+            "remainingRange": 301,
+            "dynamicRange": 260,
+            "dcdRangeSocType": 5,
+        }
+    )
+    assert mate["observed_at"].isoformat() == "2026-12-25T10:00:00+08:00"
+    assert mate["display_range"] == 260
+    assert (
+        mate_status({"remainingRange": 301, "dcdRangeSocType": 5})["display_range"]
+        == 301
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("key", "target", "iid", "wire", "before", "after"),
+    [
+        ("trunk", True, "2.8.3", 6, 0, 6),
+        ("trunk", False, "2.8.3", 0, 6, 0),
+        ("unlocked", True, "2.1.3", 1, 2, 1),
+        ("unlocked", False, "2.1.3", 2, 1, 2),
+        ("max_cooling", True, "7.7.13", 1, 0, 1),
+        ("max_heating", False, "7.7.12", 0, 1, 0),
+    ],
+)
+async def test_properties_commands(key, target, iid, wire, before, after):
+    api = CloudClient(session(), CONFIG)
+    with (
+        patch.object(
+            api,
+            "_post",
+            side_effect=[
+                readback({"13.6.1": 0, iid: before}),
+                None,
+                readback({iid: after}),
+            ],
+        ) as send,
+        patch("custom_components.xiaomiev.cloud.asyncio.sleep", new_callable=AsyncMock),
+    ):
+        result = await api.control("1", key, target)
+    assert result[key] is target
+    write = send.call_args_list[1]
+    assert write.args[0].endswith("/properties") and write.kwargs["write"]
+    assert write.args[1]["params"] == [{"vid": "1", "iid": iid, "value": wire}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("key", "target", "iid", "param", "wire", "after"),
+    [
+        (
+            "remote_start",
+            True,
+            "13.11.3",
+            None,
+            None,
+            {"13.11.4": 1, "13.11.5": 1798156800000},
+        ),
+        ("defrost", True, "13.10.1", "status", 2, {"7.1.4": 2}),
+        (
+            "windows",
+            "vent",
+            "5.5.1",
+            "position",
+            1,
+            {f"5.{i}.1": 10 for i in range(1, 5)},
+        ),
+        ("flash", True, "13.1.1", "workMode", 1, {}),
+        ("horn", True, "13.1.1", "workMode", 3, {}),
+    ],
+)
+async def test_action_commands(key, target, iid, param, wire, after):
+    api = CloudClient(session(), CONFIG)
+    with (
+        patch.object(
+            api,
+            "_post",
+            side_effect=[readback({"13.6.1": 0, "13.11.4": 0}), None, readback(after)],
+        ) as send,
+        patch("custom_components.xiaomiev.cloud.asyncio.sleep", new_callable=AsyncMock),
+    ):
+        result = await api.control("1", key, target)
+    if after:
+        assert result[key] == target
+    else:
+        assert result == {} and send.await_count == 2
+    write = send.call_args_list[1]
+    assert write.args[0].endswith("/actions") and write.kwargs["write"]
+    body = write.args[1]
+    assert body["vid"] == "1" and body["iid"] == iid
+    assert body["in"] == ([{"name": param, "value": wire}] if param else [])
+
+
+@pytest.mark.asyncio
+async def test_preflight_and_no_duplicate_writes():
+    api = CloudClient(session(), CONFIG)
+    for props in ({}, {"13.6.1": 3, "2.8.3": 0}, {"13.6.1": 0, "2.8.3": 5}):
+        with (
+            patch.object(api, "_post", return_value=readback(props)) as send,
+            pytest.raises(ApiError),
+        ):
+            await api.control("1", "trunk", True)
+        assert send.await_count == 1 and not send.call_args.kwargs.get("write")
+    with patch.object(
+        api, "_post", return_value=readback({"13.6.1": 0, "2.1.3": 2})
+    ) as send:
+        assert await api.control("1", "unlocked", False) == {"unlocked": False}
+        assert send.await_count == 1
+    with (
+        patch.object(
+            api,
+            "_post",
+            side_effect=[
+                readback({"13.6.1": 0}),
+                None,
+                *[readback({"5.1.1": 100})] * 3,
+            ],
+        ) as send,
+        patch("custom_components.xiaomiev.cloud.asyncio.sleep", new_callable=AsyncMock),
+        pytest.raises(ApiError),
+    ):
+        await api.control("1", "windows", "open")
+    assert sum(c.kwargs.get("write", False) for c in send.call_args_list) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"vid": "other", **readback({"13.6.1": 0})},
+        {"iids": [{"vid": "other", "iid": "13.6.1", "value": 0}]},
+        {"iids": [{"iid": "13.6.1", "value": 3}, {"iid": "13.6.1", "value": 0}]},
+    ],
+)
+async def test_ambiguous_preflight_never_writes(response):
+    api = CloudClient(session(), CONFIG)
+    with (
+        patch.object(api, "_post", return_value=response) as send,
+        pytest.raises(ApiError),
+    ):
+        await api.control("1", "horn", True)
+    assert send.await_count == 1 and not send.call_args.kwargs.get("write")
+
+
+@pytest.mark.asyncio
+async def test_mate_write_and_history_transport():
+    transport = session(
+        reply({"code": 200, "data": {"list": []}}),
+        reply({"code": 403}),
+        reply({"code": 200, "data": {"vehicleId": 2, "charging": True}}),
+    )
+    api = MateClient(transport, {"url": "https://example.test", "api_key": "example"})
+    assert (await api.history("1", "trips", filters={"pageSize": 1}))["list"] == []
+    assert transport.request.call_args.args == (
+        "POST",
+        "https://example.test/api/openapi/v1/vehicles/1/trips",
+    )
+    with pytest.raises(AuthError):
+        await api.set_charging_cost("1", 1.99, False)
+    assert transport.request.call_count == 2
+    with pytest.raises(ApiError):
+        await api.detect_charging("1")

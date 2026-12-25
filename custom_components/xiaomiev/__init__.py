@@ -6,18 +6,32 @@ from homeassistant.core import HomeAssistant
 
 from .const import CLOUD
 from .coordinator import EVCoordinator, EVEntry
+from .services import register_services
 
 # Older Core requires a boolean result for both setup and unload.
 _LEGACY_ENTRY_API = not hasattr(ConfigEntries, "async_unload_platforms_or_raise")
 
 
+async def async_setup(hass: HomeAssistant, config) -> bool:
+    register_services(hass)
+    return True
+
+
 def platforms(entry: EVEntry):
-    result = [Platform.SENSOR, Platform.BINARY_SENSOR]
+    result = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON]
     if entry.data["provider"] == CLOUD:
         if entry.options.get("gps"):
             result.append(Platform.DEVICE_TRACKER)
         if entry.options.get("climate"):
             result.append(Platform.CLIMATE)
+        if entry.options.get("climate_extras"):
+            result.append(Platform.SWITCH)
+        if entry.options.get("door_lock"):
+            result.append(Platform.LOCK)
+        if entry.options.get("power_trunk"):
+            result.append(Platform.COVER)
+        if entry.options.get("windows"):
+            result.append(Platform.SELECT)
     return result
 
 

@@ -5,13 +5,28 @@ import base64
 import hashlib
 import secrets
 import string
+import time
 from uuid import uuid4
 
 from yarl import URL
 
 from .api import ApiError, AuthError, check_code, decode, request, vehicle_list
-from .const import GPS, IIDS
+from .const import GPS, IIDS, WINDOW_MODES, WINDOWS
 from .data import cloud_status, number
+
+
+class NotParked(ApiError):
+    """The vehicle did not report Park before a control request."""
+
+
+ACTIONS = {
+    "flash": ("13.1.1", "workMode"),
+    "horn": ("13.1.1", "workMode"),
+    "windows": ("5.5.1", "position"),
+    "defrost": ("13.10.1", "status"),
+    "remote_start": ("13.11.3", None),
+}
+
 
 ACCOUNT = "https://account.xiaomi.com"
 API = "https://mobile.iccc.xiaomiev.com/mobile/"
@@ -98,6 +113,48 @@ class Passport:
             params=params,
             data=data,
         )
+
+    async def start_qr(self) -> str:
+        """Return just the phone-facing link, not the private polling URL."""
+        _, text = await self._call(
+            "/pass/serviceLogin", {"sid": SID, "_json": "true", "_locale": "zh_CN"}
+        )
+        seed = decode(text)
+        params = {}
+        if location := seed.get("location"):
+            params.update(trusted_url(location).query)
+        for key in ("_sign", "qs", "callback"):
+            if isinstance(seed.get(key), str):
+                params.setdefault(key, seed[key])
+        if not params.get("_sign") or not params.get("callback"):
+            raise ApiError("Missing QR challenge")
+        _, text = await self._call(
+            "/longPolling/loginUrl",
+            {
+                **params,
+                "sid": SID,
+                "_locale": "zh_CN",
+                "_hasLogo": "false",
+                "_qrsize": "240",
+                "_dc": str(time.time_ns() // 1_000_000),
+            },
+        )
+        challenge = decode(text)
+        if str(challenge.get("code", 0)) != "0":
+            raise AuthError
+        login = trusted_url(challenge.get("loginUrl"))
+        self._poll_url = trusted_url(challenge.get("lp"))
+        return str(login)
+
+    async def wait_qr(self):
+        """Wait for explicit phone approval of this one-time challenge."""
+        _, text = await request(
+            self.session, "GET", self._poll_url, headers=UA, timeout=120
+        )
+        auth = decode(text)
+        if str(auth.get("code", 0)) != "0" or auth.get("notificationUrl"):
+            raise AuthError
+        return await self._finish(auth)
 
     async def start(self, username, password):
         _, text = await self._call("/pass/serviceLogin", {"sid": SID, "_json": "true"})
@@ -239,7 +296,11 @@ class CloudClient:
                 result = decode(text)
                 if "code" in result:
                     check_code(result, ("0", "200"))
-                if result.get("success") is False:
+                elif write and result.get("success") is not True:
+                    raise ApiError("Missing command acknowledgement")
+                if result.get("success") is False or (
+                    write and result.get("data") is False
+                ):
                     raise ApiError("EV request failed")
                 return result.get("data")
             except AuthError:
@@ -278,7 +339,11 @@ class CloudClient:
                 "vid": vid,
             },
         )
-        if not isinstance(data, dict) or not isinstance(data.get("properties"), list):
+        if (
+            not isinstance(data, dict)
+            or str(data.get("vid", vid)) != vid
+            or not isinstance(data.get("properties"), list)
+        ):
             raise ApiError("Invalid EV status")
         result = cloud_status(data["properties"], self.gps)
         if result.get("gear") == "P":
@@ -295,32 +360,112 @@ class CloudClient:
                     result["parking"] = spot.strip()[:255] or None
         return result
 
-    async def set_climate(self, vid, key, value):
-        if key not in ("ac", "target_temp"):
-            raise ValueError("Unsupported command")
-        iid = IIDS[key]
-        await self._post(
-            CONTROL + "properties",
+    async def _read_fields(self, vid, keys):
+        result = await self._post(
+            CONTROL + "refreshResults",
             {
                 **DEVICE,
                 "mobileId": self.mobile,
-                "params": [{"vid": vid, "iid": iid, "value": value}],
-                "requestId": str(uuid4()) + "-mobile",
+                "vid": vid,
+                "iids": [IIDS[key] for key in keys],
             },
-            write=True,
         )
-        for delay in (2, 4, 6):
+        items = result.get("iids") if isinstance(result, dict) else None
+        if not isinstance(items, list) or str(result.get("vid", vid)) != vid:
+            raise ApiError("Invalid readback")
+        seen = set()
+        for item in items:
+            if not isinstance(item, dict) or str(item.get("vid", vid)) != vid:
+                raise ApiError("Invalid readback vehicle")
+            iid = item.get("iid")
+            if not isinstance(iid, str) or iid in seen:
+                raise ApiError("Ambiguous readback")
+            seen.add(iid)
+        return cloud_status(items, False)
+
+    async def _write(self, vid, key, wire_value):
+        body = {
+            **DEVICE,
+            "mobileId": self.mobile,
+            "requestId": str(uuid4()) + "-mobile",
+        }
+        if key in ACTIONS:
+            iid, param = ACTIONS[key]
+            inputs = [{"name": param, "value": wire_value}] if param else []
+            body.update({"vid": vid, "iid": iid, "in": inputs})
+            channel = "actions"
+        else:
+            body["params"] = [{"vid": vid, "iid": IIDS[key], "value": wire_value}]
+            channel = "properties"
+        # Never repeat a write, including on an authentication failure.
+        await self._post(CONTROL + channel, body, write=True)
+
+    async def _confirm(self, vid, key, expected):
+        keys = {"windows": WINDOWS, "remote_start": ("remote_start", "last_start")}.get(
+            key, (key,)
+        )
+        delays = (3, 7, 12) if key == "trunk" else (2, 4, 6)
+        for delay in delays:
             await asyncio.sleep(delay)
-            result = await self._post(
-                CONTROL + "refreshResults",
-                {**DEVICE, "mobileId": self.mobile, "vid": vid, "iids": [iid]},
-            )
-            items = result.get("iids") if isinstance(result, dict) else None
-            if isinstance(items, list) and any(
-                isinstance(item, dict)
-                and item.get("iid") == iid
-                and number(item.get("value")) == value
-                for item in items
-            ):
-                return
+            snapshot = await self._read_fields(vid, keys)
+            if snapshot[key] == expected:
+                extra = {
+                    "windows": ("windows", "window_open"),
+                    "trunk": ("trunk_state",),
+                }.get(key, ())
+                return {field: snapshot[field] for field in (*keys, *extra)}
         raise ApiError("No readback confirmation")
+
+    async def set_climate(self, vid, key, value):
+        if key == "ac" and value in (0, 1):
+            expected = bool(value)
+        elif (
+            key == "target_temp"
+            and (temp := number(value)) is not None
+            and 16 <= temp <= 32
+            and (temp * 2).is_integer()
+        ):
+            expected = temp
+        else:
+            raise ValueError("Unsupported climate command")
+        await self._write(vid, key, value)
+        await self._confirm(vid, key, expected)
+
+    async def control(self, vid, key, value):
+        """Translate a limited set of normalized states, never arbitrary IIDs."""
+        if key == "windows" and value in WINDOW_MODES:
+            wire = WINDOW_MODES[value]
+        elif key in ("flash", "horn", "remote_start") and value is True:
+            wire = {"flash": 1, "horn": 3, "remote_start": None}[key]
+        elif key in (
+            "unlocked",
+            "trunk",
+            "defrost",
+            "max_cooling",
+            "max_heating",
+        ) and isinstance(value, bool):
+            on, off = {"unlocked": (1, 2), "trunk": (6, 0), "defrost": (2, 0)}.get(
+                key, (1, 0)
+            )
+            wire = on if value else off
+        else:
+            raise ValueError("Unsupported vehicle command")
+
+        # A cached HA state is not a sufficient precondition for a vehicle command.
+        keys = ["gear"]
+        check_current = key in ("remote_start", "trunk", "unlocked")
+        if check_current:
+            keys.append(key)
+        before = await self._read_fields(vid, keys)
+        if before["gear"] != "P":
+            raise NotParked
+        if check_current:
+            if before[key] is None:
+                raise ApiError("Unknown or transitional state")
+            if before[key] == value:
+                fields = ("trunk", "trunk_state") if key == "trunk" else (key,)
+                return {field: before[field] for field in fields}
+        await self._write(vid, key, wire)
+        if key in ("flash", "horn"):
+            return {}  # Momentary actions have no persistent state to confirm.
+        return await self._confirm(vid, key, value)

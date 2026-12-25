@@ -5,7 +5,8 @@
       "user": {
         "title": "选择接入方式",
         "menu_options": {
-          "cloud": "小米账号直连",
+          "qr": "小米账号扫码登录",
+          "cloud": "小米账号密码登录",
           "mate": "自部署 Xiaomi EV Mate"
         }
       },
@@ -37,6 +38,22 @@
         "data": {
           "vid": "车辆"
         }
+      },
+      "reauth": {
+        "title": "重新登录原小米账号",
+        "menu_options": {
+          "qr": "小米账号扫码登录",
+          "cloud": "小米账号密码登录"
+        }
+      },
+      "qr": {
+        "title": "小米账号扫码登录",
+        "description": "用支持小米账号登录的手机扫一扫，核对账号和登录请求，确认后回到这里点击「提交」。请勿分享二维码。共享账号可留空设备 ID；主账号请填写自己的小米汽车 App 设备 ID。重新认证留空将沿用原 ID。",
+        "data": {
+          "qr_code": "登录二维码",
+          "device_id": "设备 ID（可选）",
+          "refresh": "换一张二维码（勾选后提交，不登录）"
+        }
       }
     },
     "error": {
@@ -44,15 +61,19 @@
       "invalid_url": "请输入不含账号、查询参数或片段的 HTTP(S) 地址。",
       "invalid_device": "设备 ID 应为 8–64 位字母、数字、下划线或短横线。",
       "invalid_code": "验证码不正确或已过期。",
-      "cannot_connect": "无法连接或服务返回了无法识别的数据。"
+      "cannot_connect": "无法连接或服务返回了无法识别的数据。",
+      "qr_pending": "还未收到手机确认，请确认登录后再次提交。",
+      "qr_failed": "二维码已过期、被拒绝或连接中断。已生成新码，请重新扫码。"
     },
     "abort": {
+      "reconfigure_successful": "授权配置已更新，原车辆和实体已保留。",
       "no_vehicles": "未找到已交付且已授权的车辆。",
       "wrong_vehicle": "授权与原来的账号、服务或车辆不匹配。",
       "already_configured": "该车辆已添加。",
       "reauth_successful": "重新认证成功。",
       "auth_failed": "车辆授权失败，请检查账号权限和设备 ID。",
-      "cannot_connect": "读取车辆失败，请稍后重试。"
+      "cannot_connect": "读取车辆失败，请稍后重试。",
+      "qr_unavailable": "无法获取登录二维码，请稍后重试或选择密码登录。"
     }
   },
   "options": {
@@ -62,8 +83,17 @@
         "data": {
           "interval": "刷新间隔（60–3600 秒）",
           "gps": "开启 GPS 定位（位置可能写入 HA 历史记录）",
-          "climate": "允许远程操作空调"
-        }
+          "climate": "允许远程操作空调",
+          "climate_extras": "允许除霜、极速制冷和极速制热",
+          "locate": "允许寻车闪灯和鸣笛",
+          "windows": "允许操作四个车窗",
+          "power_trunk": "允许开关电动后备箱",
+          "door_lock": "允许锁车和解锁（无需额外 PIN）",
+          "remote_start": "允许管理员动作远程启动车辆",
+          "charge_cost": "允许录入最近的充电费用",
+          "assistant": "允许向 Mate 车辆助手发送问题"
+        },
+        "description": "控制默认关闭。请仅向可信用户开放实体，不要将车辆控制暴露给语音助手或无确认的自动化。"
       }
     }
   },
@@ -116,6 +146,30 @@
       },
       "window_rr": {
         "name": "右后车窗开度"
+      },
+      "last_update": {
+        "name": "上次成功刷新"
+      },
+      "last_start": {
+        "name": "最近远程启动时间"
+      },
+      "trunk_state": {
+        "name": "电动后备箱状态",
+        "state": {
+          "closed": "已关闭",
+          "partial": "部分开启",
+          "closing": "正在关闭",
+          "stopped_closing": "关闭中止",
+          "stopped_opening": "开启中止",
+          "opening": "正在开启",
+          "open": "已开启"
+        }
+      },
+      "display_range": {
+        "name": "表显续航（估算）"
+      },
+      "observed_at": {
+        "name": "Mate 观测时间"
       }
     },
     "binary_sensor": {
@@ -133,6 +187,27 @@
       },
       "trunk": {
         "name": "后备箱"
+      },
+      "connected": {
+        "name": "车况接口连接"
+      },
+      "parked": {
+        "name": "处于 P 挡"
+      },
+      "window_open": {
+        "name": "车窗未完全关闭"
+      },
+      "remote_start": {
+        "name": "远程启动状态"
+      },
+      "defrost": {
+        "name": "空调除霜"
+      },
+      "max_cooling": {
+        "name": "极速制冷"
+      },
+      "max_heating": {
+        "name": "极速制热"
       }
     },
     "climate": {
@@ -144,11 +219,187 @@
       "location": {
         "name": "位置"
       }
+    },
+    "switch": {
+      "defrost": {
+        "name": "空调除霜"
+      },
+      "max_cooling": {
+        "name": "极速制冷"
+      },
+      "max_heating": {
+        "name": "极速制热"
+      }
+    },
+    "lock": {
+      "door_lock": {
+        "name": "车门锁控制"
+      }
+    },
+    "cover": {
+      "power_trunk": {
+        "name": "电动后备箱"
+      }
+    },
+    "select": {
+      "windows": {
+        "name": "车窗控制",
+        "state": {
+          "closed": "全关",
+          "vent": "通风",
+          "open": "全开"
+        }
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "刷新车况"
+      },
+      "flash": {
+        "name": "寻车闪灯"
+      },
+      "horn": {
+        "name": "寻车鸣笛"
+      }
     }
   },
   "exceptions": {
     "command_failed": {
-      "message": "未能确认车辆已执行空调指令。请先在小米汽车 App 中核对状态。"
+      "message": "未能确认车辆指令结果，请先在小米汽车 App 中核对，切勿连续重试。"
+    },
+    "disabled": {
+      "message": "请核对车辆、接入方式、连接状态及对应控制选项，需要确认的动作请勾选确认。"
+    },
+    "not_parked": {
+      "message": "未确认车辆在 P 挡，已取消指令。"
+    },
+    "mate_failed": {
+      "message": "Mate 请求未成功，请核对权限和服务状态。写入或提问超时后请先在 Mate 中确认结果。"
+    },
+    "cost_invalid": {
+      "message": "请输入非负总费用，最多两位小数。"
+    },
+    "time_range": {
+      "message": "使用上海时间 YYYY-MM-DD HH:MM:SS，结束晚于开始，范围不超过 366 天。"
+    }
+  },
+  "services": {
+    "get_trips": {
+      "name": "Mate：查询行程",
+      "description": "查询已同步的行程，按上海时间，包含开始、不含结束，最多 366 天。",
+      "fields": {
+        "config_entry_id": {
+          "name": "车辆配置条目"
+        },
+        "start_time": {
+          "name": "开始时间（上海）"
+        },
+        "end_time": {
+          "name": "结束时间（上海）"
+        },
+        "page_size": {
+          "name": "每页条数"
+        },
+        "cursor": {
+          "name": "翻页游标 nextCursor"
+        }
+      }
+    },
+    "get_trip": {
+      "name": "Mate：查询行程详情",
+      "description": "使用行程列表返回的 tripId。",
+      "fields": {
+        "config_entry_id": {
+          "name": "车辆配置条目"
+        },
+        "record_id": {
+          "name": "记录 ID"
+        }
+      }
+    },
+    "get_charge_records": {
+      "name": "Mate：查询充电记录",
+      "description": "查询已同步的充电记录，按上海时间，包含开始、不含结束，最多 366 天。",
+      "fields": {
+        "config_entry_id": {
+          "name": "车辆配置条目"
+        },
+        "start_time": {
+          "name": "开始时间（上海）"
+        },
+        "end_time": {
+          "name": "结束时间（上海）"
+        },
+        "page_size": {
+          "name": "每页条数"
+        },
+        "cursor": {
+          "name": "翻页游标 nextCursor"
+        }
+      }
+    },
+    "get_charge_record": {
+      "name": "Mate：查询充电详情",
+      "description": "使用充电列表返回的内部记录 ID。",
+      "fields": {
+        "config_entry_id": {
+          "name": "车辆配置条目"
+        },
+        "record_id": {
+          "name": "记录 ID"
+        }
+      }
+    },
+    "detect_charging": {
+      "name": "Mate：检测充电状态",
+      "description": "单次查询，不改变轮询间隔。",
+      "fields": {
+        "config_entry_id": {
+          "name": "车辆配置条目"
+        }
+      }
+    },
+    "set_charging_cost": {
+      "name": "Mate：录入最近充电费用",
+      "description": "需单独启用。为最近一小时内已结算的充电写入总费用，可能替换自动计算的费用。",
+      "fields": {
+        "config_entry_id": {
+          "name": "车辆配置条目"
+        },
+        "amount": {
+          "name": "总费用（元）"
+        },
+        "points_deducted": {
+          "name": "已使用积分抵扣"
+        }
+      }
+    },
+    "ask_assistant": {
+      "name": "Mate：询问车辆助手",
+      "description": "需单独启用。将问题发送给 Mate 助手。超时后请查看历史，不要重复提交。",
+      "fields": {
+        "config_entry_id": {
+          "name": "车辆配置条目"
+        },
+        "content": {
+          "name": "问题"
+        },
+        "conversation_id": {
+          "name": "续聊会话 ID"
+        }
+      }
+    },
+    "remote_start": {
+      "name": "远程启动车辆",
+      "description": "需单独启用。请现场确认车辆处于安全环境并核对所选车辆。",
+      "fields": {
+        "config_entry_id": {
+          "name": "车辆配置条目"
+        },
+        "confirm": {
+          "name": "确认远程启动所选车辆"
+        }
+      }
     }
   }
 }

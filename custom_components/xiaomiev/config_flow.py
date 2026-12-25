@@ -4,9 +4,9 @@ import hashlib
 import re
 
 import aiohttp
-from homeassistant import data_entry_flow
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
     ConfigFlow,
     OptionsFlowWithReload,
 )
@@ -16,6 +16,8 @@ from homeassistant.helpers.aiohttp_client import (
     async_get_clientsession,
 )
 from homeassistant.helpers.selector import (
+    QrCodeSelector,
+    QrCodeSelectorConfig,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -23,13 +25,8 @@ from homeassistant.helpers.selector import (
 
 from .api import ApiError, AuthError, MateClient, base_url
 from .cloud import CloudClient, Passport, new_device_id
-from .const import CLOUD, DEFAULT_INTERVAL, DOMAIN, MATE
-
-# Match HA's own form serializer, even if another integration installed probatio.
-if hasattr(data_entry_flow, "probatio"):
-    import probatio as p
-else:
-    import voluptuous as p
+from .const import CLOUD, CLOUD_OPTIONS, DEFAULT_INTERVAL, DOMAIN, MATE, MATE_OPTIONS
+from .schema import p
 
 SECRET = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
@@ -45,23 +42,112 @@ class XiaomiEVFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self):
         self.session = None
         self.config = {}
+        self._qr_task = None
 
     @callback
     def async_remove(self):
+        self._close_login()
+
+    def _close_login(self):
+        if self._qr_task is not None:
+            self._qr_task.cancel()
+            self._qr_task = None
         if self.session:
             self.session.detach()
+            self.session = None
+
+    def _new_login(self):
+        self._close_login()
+        self.session = async_create_clientsession(
+            self.hass,
+            auto_cleanup=False,
+            cookie_jar=aiohttp.CookieJar(quote_cookie=False),
+        )
+        self.passport = Passport(self.session)
+
+    def _existing_entry(self):
+        if self.source == SOURCE_REAUTH:
+            return self._get_reauth_entry()
+        if self.source == SOURCE_RECONFIGURE:
+            return self._get_reconfigure_entry()
+        return None
+
+    def _configure_cloud(self, user_input):
+        old = entry.data if (entry := self._existing_entry()) else {}
+        device_id = (
+            user_input.get("device_id", "").strip()
+            or old.get("device_id")
+            or new_device_id()
+        )
+        if not re.fullmatch("[a-zA-Z0-9_-]{8,64}", device_id):
+            return False
+        self.config = {"provider": CLOUD, "device_id": device_id}
+        return True
 
     async def async_step_user(self, user_input=None):
-        return self.async_show_menu(step_id="user", menu_options=[CLOUD, MATE])
+        return self.async_show_menu(step_id="user", menu_options=["qr", CLOUD, MATE])
 
     async def async_step_reauth(self, entry_data):
         if entry_data["provider"] == MATE:
             return await self.async_step_mate()
-        return await self.async_step_cloud()
+        return self.async_show_menu(step_id="reauth", menu_options=["qr", CLOUD])
+
+    async def async_step_reconfigure(self, user_input=None):
+        """Replace credentials without changing the bound vehicle or entity IDs."""
+        return await self.async_step_reauth(self._get_reconfigure_entry().data)
+
+    async def _wait_for_phone(self):
+        # The user may close the dialog without ever collecting the result.
+        try:
+            return await self.passport.wait_qr()
+        except ApiError:
+            return None
+
+    async def async_step_qr(self, user_input=None):
+        errors = {}
+        task = self._qr_task
+        refresh = task is None or (
+            user_input is not None and user_input.get("refresh", False)
+        )
+        if task is not None and user_input is not None and not refresh:
+            if not self._configure_cloud(user_input):
+                errors["device_id"] = "invalid_device"
+            elif not task.done():
+                errors["base"] = "qr_pending"
+            elif task.cancelled() or not (auth := task.result()):
+                errors["base"] = "qr_failed"
+                refresh = True
+            else:
+                self._qr_task = None
+                return await self._finish_discovery(auth)
+        if refresh:
+            self._new_login()
+            try:
+                self._qr_url = await self.passport.start_qr()
+            except ApiError:
+                return self.async_abort(reason="qr_unavailable")
+            if self.session is None:  # The dialog closed while fetching the QR code.
+                return self.async_abort(reason="qr_unavailable")
+            self._qr_task = self.hass.async_create_background_task(
+                self._wait_for_phone(), "xiaomiev QR approval"
+            )
+        return self.async_show_form(
+            step_id="qr",
+            data_schema=p.Schema(
+                {
+                    p.Optional("qr_code"): QrCodeSelector(
+                        QrCodeSelectorConfig(data=self._qr_url, scale=5)
+                    ),
+                    p.Optional("device_id"): str,
+                    p.Optional("refresh", default=False): bool,
+                }
+            ),
+            errors=errors,
+        )
 
     async def async_step_mate(self, user_input=None):
         errors = {}
-        old = self._get_reauth_entry().data if self.source == SOURCE_REAUTH else {}
+        old = entry.data if (entry := self._existing_entry()) else {}
         if user_input is not None:
             try:
                 url = base_url(user_input["url"])
@@ -95,25 +181,11 @@ class XiaomiEVFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_cloud(self, user_input=None):
         errors = {}
-        old = self._get_reauth_entry().data if self.source == SOURCE_REAUTH else {}
         if user_input is not None:
-            device_id = (
-                user_input.get("device_id", "").strip()
-                or old.get("device_id")
-                or new_device_id()
-            )
-            if not re.fullmatch("[a-zA-Z0-9_-]{8,64}", device_id):
+            if not self._configure_cloud(user_input):
                 errors["device_id"] = "invalid_device"
             else:
-                if self.session:
-                    self.session.detach()
-                self.session = async_create_clientsession(
-                    self.hass,
-                    auto_cleanup=False,
-                    cookie_jar=aiohttp.CookieJar(quote_cookie=False),
-                )
-                self.passport = Passport(self.session)
-                self.config = {"provider": CLOUD, "device_id": device_id}
+                self._new_login()
                 try:
                     auth = await self.passport.start(
                         user_input["username"].strip(), user_input["password"]
@@ -147,17 +219,20 @@ class XiaomiEVFlow(ConfigFlow, domain=DOMAIN):
             except ApiError:
                 errors["base"] = "cannot_connect"
             else:
-                try:
-                    return await self._discover(auth)
-                except AuthError:
-                    return self.async_abort(reason="auth_failed")
-                except ApiError:
-                    return self.async_abort(reason="cannot_connect")
+                return await self._finish_discovery(auth)
         return self.async_show_form(
             step_id="sms",
             data_schema=p.Schema({_required_secret("code"): SECRET}),
             errors=errors,
         )
+
+    async def _finish_discovery(self, auth):
+        try:
+            return await self._discover(auth)
+        except AuthError:
+            return self.async_abort(reason="auth_failed")
+        except ApiError:
+            return self.async_abort(reason="cannot_connect")
 
     async def _discover(self, auth):
         self.config.update(auth)
@@ -165,11 +240,13 @@ class XiaomiEVFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_vehicle()
 
     async def async_step_vehicle(self, user_input=None):
-        if self.source == SOURCE_REAUTH:
-            entry = self._get_reauth_entry()
-            if entry.data["vid"] not in self.cars or entry.data.get(
-                "userId"
-            ) != self.config.get("userId"):
+        if entry := self._existing_entry():
+            if (
+                entry.domain != DOMAIN
+                or entry.data["provider"] != self.config["provider"]
+                or entry.data["vid"] not in self.cars
+                or entry.data.get("userId") != self.config.get("userId")
+            ):
                 return self.async_abort(reason="wrong_vehicle")
             return self.async_update_reload_and_abort(entry, data_updates=self.config)
         if not self.cars:
@@ -215,7 +292,11 @@ class XiaomiEVOptions(OptionsFlowWithReload):
                 "interval", default=options.get("interval", DEFAULT_INTERVAL)
             ): p.All(p.Coerce(int), p.Range(min=60, max=3600))
         }
-        if self.config_entry.data["provider"] == CLOUD:
-            for key in ("gps", "climate"):
-                fields[p.Required(key, default=options.get(key, False))] = bool
+        keys = (
+            CLOUD_OPTIONS
+            if self.config_entry.data["provider"] == CLOUD
+            else MATE_OPTIONS
+        )
+        for key in keys:
+            fields[p.Required(key, default=options.get(key, False))] = bool
         return self.async_show_form(step_id="init", data_schema=p.Schema(fields))
