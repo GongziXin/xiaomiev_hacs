@@ -54,6 +54,13 @@
           "device_id": "设备 ID（可选）",
           "refresh": "换一张二维码（勾选后提交，不登录）"
         }
+      },
+      "captcha": {
+        "title": "图片验证码",
+        "description": "小米账号要求额外验证。请识别下方验证码；验证码不会保存。\n\n![Xiaomi verification]({captcha_image})",
+        "data": {
+          "code": "图片验证码"
+        }
       }
     },
     "error": {
@@ -63,7 +70,8 @@
       "invalid_code": "验证码不正确或已过期。",
       "cannot_connect": "无法连接或服务返回了无法识别的数据。",
       "qr_pending": "还未收到手机确认，请确认登录后再次提交。",
-      "qr_failed": "二维码已过期、被拒绝或连接中断。已生成新码，请重新扫码。"
+      "qr_failed": "二维码已过期、被拒绝或连接中断。已生成新码，请重新扫码。",
+      "invalid_captcha": "验证码不正确，请按新图片重试。"
     },
     "abort": {
       "reconfigure_successful": "授权配置已更新，原车辆和实体已保留。",

@@ -1,5 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect x="8" y="8" width="496" height="496" rx="130" fill="#ff620d"/>
-  <path fill="#fff" fill-rule="evenodd" d="M62 283Q62 255 87 238L126 159Q140 128 177 128H335Q372 128 386 159L425 238Q450 255 450 283V368Q450 384 434 384H391Q375 384 375 368V351H137V368Q137 384 121 384H78Q62 384 62 368ZM137 227H375L349 175Q345 166 332 166H180Q167 166 163 175Z"/>
-  <path fill="#ff620d" d="M98 267L175 281L191 308L121 300Q97 296 98 267ZM414 267L337 281L321 308L391 300Q415 296 414 267ZM264 242H293L266 278H301L236 339L250 299H218Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Xiaomi EV</title>
+  <defs>
+    <linearGradient id="graphite" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0.22" stop-color="#3f4249"/>
+      <stop offset="0.79" stop-color="#0f1217"/>
+    </linearGradient>
+    <linearGradient id="silver" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0.08" stop-color="#fff"/>
+      <stop offset="0.52" stop-color="#dbe1ea"/>
+      <stop offset="0.92" stop-color="#c1cddb"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#graphite)"/>
+  <path fill="url(#silver)" fill-rule="evenodd" d="
+    M512 153.5 C392 153.5 299 161 232 228 S153.5 390 153.5 512
+    C153.5 634 165 729 232 796 S392 870.5 512 870.5
+    C632 870.5 725 863 792 796 S870.5 634 870.5 512
+    C870.5 390 859 295 792 228 S632 153.5 512 153.5 Z
+    M300 374.5 H476 C581 374.5 605.5 395 605.5 501 V645 Q605.5 649 601 649
+    H542 Q538 649 538 645 V503 C538 445 526 431.5 468 431.5 H367
+    Q363 431.5 363 436 V645 Q363 649 359 649 H300 Q295.5 649 295.5 645
+    V379 Q295.5 374.5 300 374.5 Z
+    M420 480.5 H481 Q485.5 480.5 485.5 485 V645 Q485.5 649 481 649
+    H420 Q415.5 649 415.5 645 V485 Q415.5 480.5 420 480.5 Z
+    M662 374.5 H721 Q725.5 374.5 725.5 379 V645 Q725.5 649 721 649
+    H662 Q658 649 658 645 V379 Q658 374.5 662 374.5 Z"/>
 </svg>

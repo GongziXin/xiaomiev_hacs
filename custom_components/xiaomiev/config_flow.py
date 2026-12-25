@@ -24,7 +24,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .api import ApiError, AuthError, MateClient, base_url
-from .cloud import CloudClient, Passport, new_device_id
+from .cloud import CaptchaRequired, CloudClient, Passport, new_device_id
 from .const import CLOUD, CLOUD_OPTIONS, DEFAULT_INTERVAL, DOMAIN, MATE, MATE_OPTIONS
 from .schema import p
 
@@ -43,6 +43,8 @@ class XiaomiEVFlow(ConfigFlow, domain=DOMAIN):
         self.session = None
         self.config = {}
         self._qr_task = None
+        self._pending_credentials = None
+        self._captcha_image = None
 
     @callback
     def async_remove(self):
@@ -187,12 +189,17 @@ class XiaomiEVFlow(ConfigFlow, domain=DOMAIN):
             else:
                 self._new_login()
                 try:
-                    auth = await self.passport.start(
-                        user_input["username"].strip(), user_input["password"]
+                    self._pending_credentials = (
+                        user_input["username"].strip(),
+                        user_input["password"],
                     )
+                    auth = await self.passport.start(*self._pending_credentials)
                     if auth is None:
                         return await self.async_step_sms()
                     return await self._discover(auth)
+                except CaptchaRequired as challenge:
+                    self._captcha_image = challenge.image
+                    return await self.async_step_captcha()
                 except AuthError:
                     errors["base"] = "invalid_auth"
                 except ApiError:
@@ -207,6 +214,32 @@ class XiaomiEVFlow(ConfigFlow, domain=DOMAIN):
                 }
             ),
             errors=errors,
+        )
+
+    async def async_step_captcha(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            try:
+                auth = await self.passport.start(
+                    *self._pending_credentials, captcha=user_input["code"].strip()
+                )
+                self._pending_credentials = None
+            except CaptchaRequired as challenge:
+                self._captcha_image = challenge.image
+                errors["base"] = "invalid_captcha"
+            except AuthError:
+                errors["base"] = "invalid_auth"
+            except ApiError:
+                errors["base"] = "cannot_connect"
+            else:
+                if auth is None:
+                    return await self.async_step_sms()
+                return await self._finish_discovery(auth)
+        return self.async_show_form(
+            step_id="captcha",
+            data_schema=p.Schema({_required_secret("code"): SECRET}),
+            errors=errors,
+            description_placeholders={"captcha_image": self._captcha_image or ""},
         )
 
     async def async_step_sms(self, user_input=None):

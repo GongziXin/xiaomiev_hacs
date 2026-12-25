@@ -14,8 +14,6 @@
 
 **手动安装**：下载并解压本仓库源码，将 `custom_components/xiaomiev` 整个文件夹复制到 HA 配置目录的 `custom_components/` 下。确认路径为 `/config/custom_components/xiaomiev/manifest.json`，然后重启 Home Assistant。
 
-**从 `micar_base` 迁移**：先备份并停用旧条目，避免两套集成同时轮询。新版不会读取旧集成的凭据，也不覆盖其文件；需重新授权，并将仪表盘和自动化改为新实体。确认新集成满足需求后再删除旧条目。
-
 ## 接入方式
 
 打开 **设置 → 设备与服务 → 添加集成 → Xiaomi EV 小米汽车**。
@@ -30,7 +28,7 @@
 2. 用支持小米账号登录的扫一扫功能扫描二维码，核对手机上显示的账号和登录请求，确认后回到 HA 点击「提交」。无需在 HA 输入密码。
 3. 如果提示还在等待确认，稍后再次提交。单次等待最长 120 秒，超时、拒绝或连接中断后再次提交会尝试换码。也可勾选「换一张二维码」并提交，之前的等待请求会被取消。
 
-**密码登录**：选择「小米账号密码登录」，按提示完成短信验证。如果小米要求图片验证码、人工验证等额外步骤，本版本无法在 HA 内完成。
+**密码登录**：选择「小米账号密码登录」，按提示完成短信验证。登录密码阶段遇到小米图片验证码时，集成会显示验证码图片并允许手动提交；小米账号仍可能要求短信/设备确认。尚未覆盖短信发送阶段的图片验证、邮箱验证及其他未公开的人工验证方式。
 
 登录后如有多辆车请选择一辆，添加其他车请重复添加集成。授权失效时可在重新认证界面改用扫码或密码登录，必须使用原账号并保留原车辆授权；设备 ID 留空会沿用原值。
 
@@ -104,27 +102,6 @@
 - 直连在认证过期时自动尝试续期，读取请求至多重试一次；授权被拒绝时按 HA 提示重新认证，保留实体 ID。Mate 更换密钥时使用原服务地址。网络异常或空数据不会被视作电量为零。
 - **隐私**：直连配置保存小米续期凭据、账号标识、设备 ID 和车辆标识，不保存密码、短信验证码；Mate 配置保存服务地址和 API Key。保护 HA 的 `.storage` 和备份。位置、车位等可能被 HA 历史记录保存；关闭定位不会清除已有历史。反馈问题不要提供密码、令牌、Cookie、车架号或精确位置。
 
-## 参考与兼容性
+## 问题反馈
 
-- [chhc007/micar_homeassistant](https://github.com/chhc007/micar_homeassistant)（`5548b9a`，MIT）：参考小米登录、车辆 API、IID、胎压与坐标处理。旧版在测试环境中可导入，但使用已弃用的空调温度属性；免短信路径丢弃登录结果，续期时把响应头转成普通字典可能丢失多个 Cookie。此处重新实现异步登录、独立 Cookie 会话和重定向处理。没有原始故障日志，不能断言上述问题就是旧版失效的唯一原因。
-- [Ponyix/xiaomiev-mate](https://github.com/Ponyix/xiaomiev-mate)（`bfee536`）：公开仓库为部署文件和说明，适配其 [Open API v1](https://www.xiaomievmate.com/issues/open-api)，不是复制后端。
-- [Do1e/mijia-api](https://github.com/Do1e/mijia-api)（5.0.0）：参考小米账号扫码授权的请求和响应字段，不依赖米家服务或该 Python 包。
-- [killic41/dji-power-local](https://github.com/killic41/dji-power-local)（`5ae99a4`）：借鉴多数据源配置、按能力创建实体、重新认证及写后回读。没有复用 DJI 蓝牙协议。
-- HA 侧采用 `ConfigEntry.runtime_data`、`DataUpdateCoordinator`、`OptionsFlowWithReload`。根据 HA 提供的接口选择表单库（`voluptuous` 或 `probatio`）、空调温度属性和配置条目加载/卸载方式。升级无需重新添加车辆。
-
-## 开发和发布
-
-使用 Python 3.14.2 或以上的 3.14 环境。以下以最低支持版本为例；回归测试时在另一个虚拟环境中将安装命令里的 `2026.8.3` 换成 `2026.12.3`：
-
-```sh
-python3.14 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements-test.txt homeassistant==2026.8.3
-python -m pytest -q
-ruff check .
-ruff format --check .
-```
-
-测试使用模拟网络响应和临时 HA 实例，不需要账号。如需报告问题，请在 [Issues](https://github.com/GongziXin/xiaomiev_hacs/issues) 中注明 HA 版本、集成版本和接入方式，并先对日志脱敏。
-
-许可证：MIT，详见 [LICENSE](LICENSE) 和 [集成许可声明](custom_components/xiaomiev/LICENSE)。
+提交问题时请注明 Home Assistant 和集成版本、接入方式，并先对日志脱敏。请勿提交密码、验证码、令牌、Cookie、车架号或精确位置。

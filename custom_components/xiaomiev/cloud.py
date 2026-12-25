@@ -8,6 +8,7 @@ import string
 import time
 from uuid import uuid4
 
+import aiohttp
 from yarl import URL
 
 from .api import ApiError, AuthError, check_code, decode, request, vehicle_list
@@ -17,6 +18,14 @@ from .data import cloud_status, number
 
 class NotParked(ApiError):
     """The vehicle did not report Park before a control request."""
+
+
+class CaptchaRequired(ApiError):
+    """Xiaomi requires a user-entered image challenge."""
+
+    def __init__(self, image: str):
+        super().__init__("Xiaomi image verification required")
+        self.image = image
 
 
 ACTIONS = {
@@ -104,7 +113,7 @@ class Passport:
     def __init__(self, session):
         self.session = session
 
-    async def _call(self, path, params=None, data=None):
+    async def _call(self, path, params=None, data=None, cookies=None):
         return await request(
             self.session,
             "POST" if data else "GET",
@@ -112,6 +121,7 @@ class Passport:
             headers=UA,
             params=params,
             data=data,
+            cookies=cookies,
         )
 
     async def start_qr(self) -> str:
@@ -156,7 +166,34 @@ class Passport:
             raise AuthError
         return await self._finish(auth)
 
-    async def start(self, username, password):
+    async def _captcha_image(self, auth):
+        url = auth.get("captchaUrl")
+        if not isinstance(url, str):
+            return None
+        target = trusted_url(url)
+        try:
+            async with self.session.get(
+                target,
+                headers=UA,
+                allow_redirects=False,
+                timeout=aiohttp.ClientTimeout(total=20),
+            ) as response:
+                content_type = response.headers.get("Content-Type", "")
+                if response.status != 200 or "image/" not in content_type:
+                    raise ApiError("Invalid Xiaomi captcha response")
+                cookies = {k: m.value for k, m in response.cookies.items() if m.value}
+                image = await response.read()
+        except ApiError:
+            raise
+        except Exception:
+            raise ApiError("Could not load Xiaomi captcha") from None
+        if not image or len(image) > 1024 * 1024:
+            raise ApiError("Invalid Xiaomi captcha image")
+        self._captcha_ick = cookies.get("ick", "")
+        mime = content_type.split(";", 1)[0]
+        return f"data:{mime};base64," + base64.b64encode(image).decode("ascii")
+
+    async def start(self, username, password, captcha=""):
         _, text = await self._call("/pass/serviceLogin", {"sid": SID, "_json": "true"})
         seed = decode(text)
         if not all(isinstance(seed.get(k), str) for k in ("qs", "_sign", "callback")):
@@ -171,10 +208,16 @@ class Passport:
                 "sid": SID,
                 "user": username,
                 "hash": hashlib.md5(password.encode()).hexdigest().upper(),
+                **({"captCode": captcha} if captcha else {}),
             },
+            params={"_json": "true"},
+            cookies={"ick": getattr(self, "_captcha_ick", "")} if captcha else None,
         )
         auth = decode(text)
         if str(auth.get("code")) != "0":
+            if auth.get("captchaUrl"):
+                image = await self._captcha_image(auth)
+                raise CaptchaRequired(image)
             raise AuthError
         if not (notify := auth.get("notificationUrl")):
             return await self._finish(auth)

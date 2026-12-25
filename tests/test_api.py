@@ -9,7 +9,13 @@ import aiohttp
 import pytest
 
 from custom_components.xiaomiev.api import ApiError, AuthError, MateClient, base_url
-from custom_components.xiaomiev.cloud import SID, CloudClient, Passport, trusted_url
+from custom_components.xiaomiev.cloud import (
+    SID,
+    CaptchaRequired,
+    CloudClient,
+    Passport,
+    trusted_url,
+)
 from custom_components.xiaomiev.const import GPS
 from custom_components.xiaomiev.data import cloud_status, mate_status
 
@@ -498,3 +504,30 @@ async def test_mate_write_and_history_transport():
     assert transport.request.call_count == 2
     with pytest.raises(ApiError):
         await api.detect_charging("1")
+
+
+@pytest.mark.asyncio
+async def test_passport_password_captcha_submission():
+    image_response = MagicMock()
+    image_response.status = 200
+    image_response.headers = {"Content-Type": "image/png"}
+    image_response.cookies = {"ick": SimpleNamespace(value="captcha-cookie")}
+    image_response.read = AsyncMock(return_value=b"png-image")
+    image_response.__aenter__ = AsyncMock(return_value=image_response)
+    image_response.__aexit__ = AsyncMock(return_value=None)
+    client = session(
+        reply({"qs": "q", "_sign": "s", "callback": "c"}),
+        reply({"code": 87001, "captchaUrl": "https://account.xiaomi.com/captcha"}),
+        reply({"qs": "q", "_sign": "s", "callback": "c"}),
+        reply({"code": 0, **AUTH}),
+    )
+    client.get = MagicMock(return_value=image_response)
+    passport = Passport(client)
+    with pytest.raises(CaptchaRequired) as err:
+        await passport.start("user", "password")
+    assert err.value.image.startswith("data:image/png;base64,")
+    result = await passport.start("user", "password", captcha="AB12")
+    assert result == AUTH
+    call = client.request.call_args_list[-1]
+    assert call.kwargs["data"]["captCode"] == "AB12"
+    assert call.kwargs["cookies"] == {"ick": "captcha-cookie"}

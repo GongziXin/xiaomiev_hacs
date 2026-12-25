@@ -54,6 +54,13 @@
           "device_id": "Device ID (optional)",
           "refresh": "Request a new QR code instead of signing in"
         }
+      },
+      "captcha": {
+        "title": "Image verification",
+        "description": "Xiaomi requires additional verification. Enter the image code below. It is not stored.\n\n![Xiaomi verification]({captcha_image})",
+        "data": {
+          "code": "Image code"
+        }
       }
     },
     "error": {
@@ -63,7 +70,8 @@
       "invalid_code": "Invalid or expired code.",
       "cannot_connect": "Connection failed or unexpected response.",
       "qr_pending": "Waiting for approval. Confirm on your phone, then submit again.",
-      "qr_failed": "The code expired, approval was denied or the connection failed. Scan the new code."
+      "qr_failed": "The code expired, approval was denied or the connection failed. Scan the new code.",
+      "invalid_captcha": "Incorrect image code. Try the new image."
     },
     "abort": {
       "reconfigure_successful": "Credentials updated. The vehicle and entities are unchanged.",
