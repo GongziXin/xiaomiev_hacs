@@ -1,0 +1,154 @@
+{
+  "title": "Xiaomi EV 小米汽车",
+  "config": {
+    "step": {
+      "user": {
+        "title": "选择接入方式",
+        "menu_options": {
+          "cloud": "小米账号直连",
+          "mate": "自部署 Xiaomi EV Mate"
+        }
+      },
+      "cloud": {
+        "title": "登录小米账号",
+        "description": "推荐使用车主授权的共享账号，设备 ID 留空即可。主账号请填写自己的小米汽车 App 设备 ID。密码不会保存。",
+        "data": {
+          "username": "小米账号",
+          "password": "密码",
+          "device_id": "设备 ID（可选）"
+        }
+      },
+      "mate": {
+        "title": "Xiaomi EV Mate",
+        "description": "填写自己的 Mate 服务根地址，例如 https://ev.example.com。建议使用 HTTPS 和仅有「车辆信息」权限的密钥。",
+        "data": {
+          "url": "服务地址",
+          "api_key": "API Key"
+        }
+      },
+      "sms": {
+        "title": "短信验证",
+        "data": {
+          "code": "短信验证码"
+        }
+      },
+      "vehicle": {
+        "title": "选择车辆",
+        "data": {
+          "vid": "车辆"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "授权失败。请检查账号、设备 ID 或 API Key 权限，确认是否需要额外验证。",
+      "invalid_url": "请输入不含账号、查询参数或片段的 HTTP(S) 地址。",
+      "invalid_device": "设备 ID 应为 8–64 位字母、数字、下划线或短横线。",
+      "invalid_code": "验证码不正确或已过期。",
+      "cannot_connect": "无法连接或服务返回了无法识别的数据。"
+    },
+    "abort": {
+      "no_vehicles": "未找到已交付且已授权的车辆。",
+      "wrong_vehicle": "授权与原来的账号、服务或车辆不匹配。",
+      "already_configured": "该车辆已添加。",
+      "reauth_successful": "重新认证成功。",
+      "auth_failed": "车辆授权失败，请检查账号权限和设备 ID。",
+      "cannot_connect": "读取车辆失败，请稍后重试。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "车辆选项",
+        "data": {
+          "interval": "刷新间隔（60–3600 秒）",
+          "gps": "开启 GPS 定位（位置可能写入 HA 历史记录）",
+          "climate": "允许远程操作空调"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "battery": {
+        "name": "电量"
+      },
+      "range": {
+        "name": "剩余续航"
+      },
+      "dynamic_range": {
+        "name": "动态续航"
+      },
+      "odometer": {
+        "name": "累计里程"
+      },
+      "inside_temp": {
+        "name": "车内温度"
+      },
+      "target_temp": {
+        "name": "空调设定温度"
+      },
+      "parking": {
+        "name": "车位号"
+      },
+      "gear": {
+        "name": "挡位"
+      },
+      "front_left": {
+        "name": "左前胎压"
+      },
+      "window_fl": {
+        "name": "左前车窗开度"
+      },
+      "front_right": {
+        "name": "右前胎压"
+      },
+      "window_fr": {
+        "name": "右前车窗开度"
+      },
+      "rear_left": {
+        "name": "左后胎压"
+      },
+      "window_rl": {
+        "name": "左后车窗开度"
+      },
+      "rear_right": {
+        "name": "右后胎压"
+      },
+      "window_rr": {
+        "name": "右后车窗开度"
+      }
+    },
+    "binary_sensor": {
+      "ac": {
+        "name": "空调运行"
+      },
+      "sentry": {
+        "name": "哨兵模式"
+      },
+      "charging": {
+        "name": "正在充电"
+      },
+      "unlocked": {
+        "name": "车门锁"
+      },
+      "trunk": {
+        "name": "后备箱"
+      }
+    },
+    "climate": {
+      "climate": {
+        "name": "空调"
+      }
+    },
+    "device_tracker": {
+      "location": {
+        "name": "位置"
+      }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "未能确认车辆已执行空调指令。请先在小米汽车 App 中核对状态。"
+    }
+  }
+}

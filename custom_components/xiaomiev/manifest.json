@@ -1,0 +1,12 @@
+{
+  "domain": "xiaomiev",
+  "name": "Xiaomi EV 小米汽车",
+  "codeowners": ["@GongziXin"],
+  "config_flow": true,
+  "documentation": "https://github.com/GongziXin/xiaomiev_hacs",
+  "integration_type": "device",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/GongziXin/xiaomiev_hacs/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

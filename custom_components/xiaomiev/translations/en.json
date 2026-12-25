@@ -1,0 +1,154 @@
+{
+  "title": "Xiaomi EV 小米汽车",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose a data source",
+        "menu_options": {
+          "cloud": "Xiaomi account",
+          "mate": "Self-hosted Xiaomi EV Mate"
+        }
+      },
+      "cloud": {
+        "title": "Sign in to Xiaomi",
+        "description": "For a shared account authorized by the owner, leave the device ID blank. Owners should provide their own Xiaomi EV app device ID. The password is not saved.",
+        "data": {
+          "username": "Xiaomi account",
+          "password": "Password",
+          "device_id": "Device ID (optional)"
+        }
+      },
+      "mate": {
+        "title": "Xiaomi EV Mate",
+        "description": "Enter your own Mate base URL, e.g. https://ev.example.com. Use HTTPS and an API key with vehicle information permission only.",
+        "data": {
+          "url": "Base URL",
+          "api_key": "API Key"
+        }
+      },
+      "sms": {
+        "title": "SMS verification",
+        "data": {
+          "code": "SMS code"
+        }
+      },
+      "vehicle": {
+        "title": "Select vehicle",
+        "data": {
+          "vid": "Vehicle"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Authentication failed. Check credentials, device ID, additional verification or API key permissions.",
+      "invalid_url": "Enter an HTTP(S) URL without credentials, query or fragment.",
+      "invalid_device": "Use 8–64 letters, digits, underscores or hyphens.",
+      "invalid_code": "Invalid or expired code.",
+      "cannot_connect": "Connection failed or unexpected response."
+    },
+    "abort": {
+      "no_vehicles": "No delivered and authorized vehicles found.",
+      "wrong_vehicle": "The account, server or vehicle does not match.",
+      "already_configured": "Vehicle already configured.",
+      "reauth_successful": "Reauthentication successful.",
+      "auth_failed": "Vehicle authorization failed. Check permissions and device ID.",
+      "cannot_connect": "Could not read vehicles. Try again later."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Vehicle options",
+        "data": {
+          "interval": "Poll interval (60–3600 seconds)",
+          "gps": "Enable GPS tracking (location may be recorded in HA history)",
+          "climate": "Allow remote climate control"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "battery": {
+        "name": "Battery"
+      },
+      "range": {
+        "name": "Remaining range"
+      },
+      "dynamic_range": {
+        "name": "Dynamic range"
+      },
+      "odometer": {
+        "name": "Odometer"
+      },
+      "inside_temp": {
+        "name": "Cabin temperature"
+      },
+      "target_temp": {
+        "name": "Target temperature"
+      },
+      "parking": {
+        "name": "Parking space"
+      },
+      "gear": {
+        "name": "Gear"
+      },
+      "front_left": {
+        "name": "Front left tyre pressure"
+      },
+      "window_fl": {
+        "name": "Front left window position"
+      },
+      "front_right": {
+        "name": "Front right tyre pressure"
+      },
+      "window_fr": {
+        "name": "Front right window position"
+      },
+      "rear_left": {
+        "name": "Rear left tyre pressure"
+      },
+      "window_rl": {
+        "name": "Rear left window position"
+      },
+      "rear_right": {
+        "name": "Rear right tyre pressure"
+      },
+      "window_rr": {
+        "name": "Rear right window position"
+      }
+    },
+    "binary_sensor": {
+      "ac": {
+        "name": "Climate running"
+      },
+      "sentry": {
+        "name": "Sentry mode"
+      },
+      "charging": {
+        "name": "Charging"
+      },
+      "unlocked": {
+        "name": "Door lock"
+      },
+      "trunk": {
+        "name": "Trunk"
+      }
+    },
+    "climate": {
+      "climate": {
+        "name": "Cabin climate"
+      }
+    },
+    "device_tracker": {
+      "location": {
+        "name": "Location"
+      }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "Could not confirm the climate command. Check the Xiaomi EV app before retrying."
+    }
+  }
+}
