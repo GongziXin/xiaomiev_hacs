@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 import pytest_asyncio
 from homeassistant import bootstrap, data_entry_flow, loader
+from homeassistant.components.brands import BrandsIntegrationView
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
     SOURCE_RECONFIGURE,
@@ -76,6 +77,19 @@ async def start(hass, provider, data):
     assert result["step_id"] == provider
     assert_secret_field(result, "api_key" if provider == "mate" else "password")
     return await flow.async_configure(result["flow_id"], data)
+
+
+@pytest.mark.asyncio
+async def test_integration_branding(hass):
+    """Serve the same local MI artwork for icons and logos in both themes."""
+    view = BrandsIntegrationView(hass)
+    brand = Path(hass.config.path("custom_components", DOMAIN, "brand"))
+    for suffix in (".png", "@2x.png"):
+        icon = (brand / f"icon{suffix}").read_bytes()
+        for name in ("icon", "logo", "dark_icon", "dark_logo"):
+            response = await view._serve_from_custom_integration(DOMAIN, name + suffix)
+            assert response is not None
+            assert response.body == icon
 
 
 @pytest.mark.asyncio

@@ -1,4 +1,4 @@
-# Xiaomi EV 小米汽车 · Home Assistant / HACS
+# <img src="https://raw.githubusercontent.com/GongziXin/xiaomiev_hacs/main/custom_components/xiaomiev/brand/icon.png" width="40" height="40" align="absmiddle" alt=""> Xiaomi EV 小米汽车 · Home Assistant / HACS
 
 非官方集成，集成域 `xiaomiev`，版本 `0.3.0`。最低要求 **Home Assistant Core 2026.8.3**，使用界面配置，不需要 YAML 或额外的 Python 运行时依赖。可以通过扫码或密码登录小米云，也可以接入自部署的 Xiaomi EV Mate。两种方式任选其一，不需要同时安装。
 
