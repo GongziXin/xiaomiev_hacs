@@ -4,7 +4,7 @@ import hashlib
 import re
 
 import aiohttp
-import probatio as p
+from homeassistant import data_entry_flow
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
     ConfigFlow,
@@ -25,7 +25,18 @@ from .api import ApiError, AuthError, MateClient, base_url
 from .cloud import CloudClient, Passport, new_device_id
 from .const import CLOUD, DEFAULT_INTERVAL, DOMAIN, MATE
 
+# Match HA's own form serializer, even if another integration installed probatio.
+if hasattr(data_entry_flow, "probatio"):
+    import probatio as p
+else:
+    import voluptuous as p
+
 SECRET = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
+
+def _required_secret(name: str):
+    # 2026.8 only supports the password selector, not the extra secret marker.
+    return p.Required(p.Secret(name) if hasattr(p, "Secret") else name)
 
 
 class XiaomiEVFlow(ConfigFlow, domain=DOMAIN):
@@ -76,7 +87,7 @@ class XiaomiEVFlow(ConfigFlow, domain=DOMAIN):
             data_schema=p.Schema(
                 {
                     p.Required("url", default=old.get("url", "")): str,
-                    p.Required(p.Secret("api_key")): SECRET,
+                    _required_secret("api_key"): SECRET,
                 }
             ),
             errors=errors,
@@ -119,7 +130,7 @@ class XiaomiEVFlow(ConfigFlow, domain=DOMAIN):
             data_schema=p.Schema(
                 {
                     p.Required("username"): str,
-                    p.Required(p.Secret("password")): SECRET,
+                    _required_secret("password"): SECRET,
                     p.Optional("device_id"): str,
                 }
             ),
@@ -144,7 +155,7 @@ class XiaomiEVFlow(ConfigFlow, domain=DOMAIN):
                     return self.async_abort(reason="cannot_connect")
         return self.async_show_form(
             step_id="sms",
-            data_schema=p.Schema({p.Required(p.Secret("code")): SECRET}),
+            data_schema=p.Schema({_required_secret("code"): SECRET}),
             errors=errors,
         )
 

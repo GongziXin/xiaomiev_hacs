@@ -1,8 +1,8 @@
 # Xiaomi EV 小米汽车 · Home Assistant / HACS
 
-非官方集成，域名 `xiaomiev`，版本 `0.1.0`。面向 Home Assistant Core 2026.12，使用界面配置，不需要 YAML 或额外的 Python 运行时依赖。可以直连小米云，也可以只读取自部署的 Xiaomi EV Mate。两种方式任选其一，不需要同时安装。
+非官方集成，集成域 `xiaomiev`，版本 `0.1.1`。最低要求 **Home Assistant Core 2026.8.3**，使用界面配置，不需要 YAML 或额外的 Python 运行时依赖。可以直连小米云，也可以只读取自部署的 Xiaomi EV Mate。两种方式任选其一，不需要同时安装。
 
-> **验证范围**：已在 Home Assistant Core 2026.12.3、Python 3.14 环境下做模拟接口测试。未用真实小米账号、车辆或在线 Mate 服务联调。直连使用非公开的 App 接口，可能因车型、账号风控、授权或接口升级而不可用。Mate 也依赖其后端的数据来源，不是车辆本地蓝牙协议。
+> **验证范围**：已在 Python 3.14 下分别使用 Home Assistant Core 2026.8.3 和 2026.12.3 运行模拟接口测试。未用真实小米账号、车辆或在线 Mate 服务联调。直连使用非公开的 App 接口，可能因车型、账号风控、授权或接口升级而不可用。Mate 也依赖其后端的数据来源，不是车辆本地蓝牙协议。
 
 ## 安装
 
@@ -52,16 +52,16 @@
 - [chhc007/micar_homeassistant](https://github.com/chhc007/micar_homeassistant)（`5548b9a`，MIT）：参考小米登录、车辆 API、IID、胎压与坐标处理。旧版在测试环境中可导入，但使用已弃用的空调温度属性；免短信路径丢弃登录结果，续期时把响应头转成普通字典可能丢失多个 Cookie。此处重新实现异步登录、独立 Cookie 会话和重定向处理。没有原始故障日志，不能断言上述问题就是旧版失效的唯一原因。
 - [Ponyix/xiaomiev-mate](https://github.com/Ponyix/xiaomiev-mate)（`bfee536`）：公开仓库为部署文件和说明，适配其 [Open API v1](https://www.xiaomievmate.com/issues/open-api)，不是复制后端。
 - [killic41/dji-power-local](https://github.com/killic41/dji-power-local)（`5ae99a4`）：借鉴多数据源配置、按能力创建实体、重新认证及写后回读。没有复用 DJI 蓝牙协议。
-- HA 侧采用 `ConfigEntry.runtime_data`、`DataUpdateCoordinator`、`OptionsFlowWithReload`、`probatio` 表单、`native_*` 温度属性和 `async_unload_platforms_or_raise`。没有常驻自建轮询任务。
+- HA 侧采用 `ConfigEntry.runtime_data`、`DataUpdateCoordinator`、`OptionsFlowWithReload`。根据 HA 提供的接口选择表单库（`voluptuous` 或 `probatio`）、空调温度属性和配置条目加载/卸载方式。升级无需重新添加车辆。
 
 ## 开发和发布
 
-使用 Python 3.14.2 或以上的 3.14 环境：
+使用 Python 3.14.2 或以上的 3.14 环境。以下以最低支持版本为例；回归测试时在另一个虚拟环境中将安装命令里的 `2026.8.3` 换成 `2026.12.3`：
 
 ```sh
 python3.14 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements-test.txt
+python -m pip install -r requirements-test.txt homeassistant==2026.8.3
 python -m pytest -q
 ruff check .
 ruff format --check .

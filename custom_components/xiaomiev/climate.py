@@ -40,6 +40,12 @@ class EVClimate(EVEntity, ClimateEntity):
     def native_target_temperature(self):
         return self.coordinator.data.get("target_temp")
 
+    # Before the native_* API, Core reads these names directly.
+    if not hasattr(ClimateEntity, "native_temperature_unit"):
+        _attr_temperature_unit = _attr_native_temperature_unit
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
+
     @property
     def hvac_mode(self):
         return {True: HVACMode.HEAT_COOL, False: HVACMode.OFF}.get(

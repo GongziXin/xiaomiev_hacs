@@ -3,10 +3,9 @@
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-import probatio
 import pytest
 import pytest_asyncio
-from homeassistant import bootstrap, loader
+from homeassistant import bootstrap, data_entry_flow, loader
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
     SOURCE_USER,
@@ -47,16 +46,28 @@ async def hass(tmp_path):
         await instance.async_stop(force=True)
 
 
+def assert_secret_field(result, name):
+    if hasattr(data_entry_flow, "probatio"):
+        from probatio import to_field_list
+    else:
+        from voluptuous_serialize import convert as to_field_list
+
+    fields = to_field_list(
+        result["data_schema"], custom_serializer=cv.custom_serializer
+    )
+    field = next(item for item in fields if item["name"] == name)
+    assert field["selector"]["text"]["type"] == "password"
+    if hasattr(data_entry_flow, "probatio"):
+        assert field["secret"] is True
+
+
 async def start(hass, provider, data):
     flow = hass.config_entries.flow
     result = await flow.async_init(DOMAIN, context={"source": SOURCE_USER})
     assert result["type"] == "menu"
     result = await flow.async_configure(result["flow_id"], {"next_step_id": provider})
     assert result["step_id"] == provider
-    fields = probatio.to_field_list(
-        result["data_schema"], custom_serializer=cv.custom_serializer
-    )
-    assert any(field.get("secret") for field in fields)
+    assert_secret_field(result, "api_key" if provider == "mate" else "password")
     return await flow.async_configure(result["flow_id"], data)
 
 
@@ -124,6 +135,7 @@ async def test_cloud(hass):
             return_value={
                 "battery": 56,
                 "ac": False,
+                "inside_temp": 21,
                 "target_temp": 23,
                 "location": (31, 121),
             },
@@ -133,6 +145,7 @@ async def test_cloud(hass):
             hass, "cloud", {"username": "owner", "password": "private"}
         )
         assert result["step_id"] == "sms"
+        assert_secret_field(result, "code")
         result = await manager.flow.async_configure(
             result["flow_id"], {"code": "012345"}
         )
@@ -158,6 +171,8 @@ async def test_cloud(hass):
                 )
                 ac = hass.states.async_all("climate")[0]
                 assert ac.state == "off"
+                assert ac.attributes["current_temperature"] == 21
+                assert ac.attributes["temperature"] == 23
                 with patch.object(
                     CloudClient, "set_climate", new_callable=AsyncMock
                 ) as command:
@@ -166,6 +181,16 @@ async def test_cloud(hass):
                     )
                     command.assert_awaited_once_with("1", "ac", 1)
                     assert hass.states.get(ac.entity_id).state == "heat_cool"
+                    await hass.services.async_call(
+                        "climate",
+                        "set_temperature",
+                        {"entity_id": ac.entity_id, "temperature": 22.5},
+                        blocking=True,
+                    )
+                    command.assert_awaited_with("1", "target_temp", 22.5)
+                    assert (
+                        hass.states.get(ac.entity_id).attributes["temperature"] == 22.5
+                    )
             else:
                 assert all(
                     s.state == "unavailable" for s in hass.states.async_all("climate")
